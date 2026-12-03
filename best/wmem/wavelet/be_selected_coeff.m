@@ -6,12 +6,16 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
 % A maximum of 99% of the energy is kept. (except for nirs - keeping all the
 % power)
 %
+% With several modalities, a box is localized if it was selected in at
+% least one modality.
+%
 % Pipeline (all steps work on label structures, see be_wavelet_box_labels):
-%   1. label the boxes of each modality     be_wavelet_box_labels
-%   2. drop edge boxes (OPTIONS.wavelet.edge_boxes, default 2), then
-%      keep the strongest boxes (power)     be_select_boxes_by_power
-%   3. fuse the modalities                  be_fusion_of_samples
-%   4. keep boxes in time window and scales (here)
+%   1. take the box labels of each modality (obj.box_labels)
+%   2. per modality: drop edge and approximation boxes
+%      (OPTIONS.wavelet.edge_boxes), keep the strongest boxes (power),
+%      keep those in the time window and selected scales
+%   3. union over modalities (isSelected)
+%   4. sort the selected boxes by power (mean over modalities)
 %   5. export to the legacy OPTIONS fields  (here, to_matrix)
 
 % NOTES:
@@ -32,7 +36,10 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
 %                           OPTIONS.automatic.Modality(i).selected_jk (6 x nboxes):
 %                               [index; scale; k; win_l; win_r; time]
 %                           OPTIONS.automatic.selected_values{i} (3 x nboxes):
-%                               [power; energy (%); in time window]
+%                               [power; energy (%); 1]
+%                           Boxes are the union over modalities, sorted by
+%                           decreasing power. Energy is relative to the
+%                           final selection of the modality.
 %
 %
 %% ==============================================
@@ -57,69 +64,93 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
 %    along with BEst. If not, see <http://www.gnu.org/licenses/>.
 % -------------------------------------------------------------------------   
 
-nbb = size(WM{1},2);                       % number of time samples (extended)
-fs  = OPTIONS.automatic.sampling_rate;
+n_boxes = size(WM{1}, 2);  % number of boxes (extended)
+fs      = OPTIONS.automatic.sampling_rate;
 
 % By default, we keep 99pc of power for EEG/MEG, 100% of power for fNIRS
 pc_power = OPTIONS.wavelet.energy_threshold;
 
-    % Number of boxes treated as edge effect at each border of each scale of
-    % the EXTENDED data (see edge_dist in be_wavelet_box_labels).
+% Number of boxes treated as edge effect at each border of each scale of
+% the EXTENDED data (see edge_dist in be_wavelet_box_labels).
 % Edge boxes are removed BEFORE the power selection, so they do not count
 % in the total power.
 n_edge = OPTIONS.wavelet.edge_boxes;
 
-% === 1-2. Label, remove edge boxes, select by power, per modality
-nmod = length(OPTIONS.mandatory.DataTypes);
-Sel  = cell(1, nmod);
-
-for iMod = 1:nmod
-        Labels  = obj.box_labels(iMod);
-        % approximation boxes are labelled but never selected (as before)
-        Labels  = be_labels_subset(Labels, Labels.edge_dist >= n_edge & ~Labels.is_approx);
-    Sel{iMod} = be_select_boxes_by_power(Labels, pc_power);
-end
-
-% === 3. Fusion of modalities
-Fused = be_fusion_of_samples(Sel);
-
-% === 4. Time window of interest (also removes edge effect)
+% Time window of interest (also removes edge effect)
 t1 = max(OPTIONS.mandatory.DataTime(5), OPTIONS.optional.TimeSegment(1));
 t2 = min(OPTIONS.mandatory.DataTime(end-5), OPTIONS.optional.TimeSegment(end));
 
-% per-modality bookkeeping kept for downstream code
+% Scales of interest (empty = all scales)
+scales_asked = OPTIONS.wavelet.selected_scales;
+if isempty(scales_asked) && OPTIONS.optional.verbose
+    fprintf('%s, No specific scales selected\n', OPTIONS.mandatory.pipeline);
+end
+scales_seen = [];
+
+nmod = length(OPTIONS.mandatory.DataTypes);
+
+%% === 2-3. Select per modality, keep the union
+isSelected = false(1, n_boxes);
+
 for iMod = 1:nmod
-    in_win = box_in_window(Sel{iMod}, fs, t1, t2, true);
-    OPTIONS.automatic.Modality(iMod).selected_jk = to_matrix(Sel{iMod}, false);
-    OPTIONS.automatic.selected_values{iMod} = [Sel{iMod}.power ; Sel{iMod}.energy ; in_win];
-end
+    Labels = obj.box_labels(iMod);
 
-in_time = box_in_window(Fused, fs, t1, t2, false);
+    % remove edge and approximation boxes, then select by power
+    Labels      = be_labels_subset(Labels, Labels.edge_dist >= n_edge & ~Labels.is_approx);
+    SelectedBox = be_select_boxes_by_power(Labels, pc_power);
+    scales_seen = union(scales_seen, SelectedBox.scale);
 
-% scales of interest
-if ~isempty(OPTIONS.wavelet.selected_scales)
-    in_scale = ismember(Fused.scale, OPTIONS.wavelet.selected_scales);
-else
-    if OPTIONS.optional.verbose
-        fprintf('%s, No specific scales selected\n', OPTIONS.mandatory.pipeline);
+    % select by time and scale
+    in_time = box_in_window(SelectedBox, fs, t1, t2, false);
+    if isempty(scales_asked)
+        in_scale = true(1, numel(SelectedBox.index));
+    else
+        in_scale = ismember(SelectedBox.scale, scales_asked);
     end
-    OPTIONS.wavelet.selected_scales = sort(unique(Fused.scale));
-    in_scale = true(1, numel(Fused.index));
+
+    isSelected(SelectedBox.index(in_time & in_scale)) = true;
 end
 
-% what do we keep finally ? coeff in the selected time window and selected scales
-Fused = be_labels_subset(Fused, in_time & in_scale);
+if isempty(scales_asked)
+    OPTIONS.wavelet.selected_scales = scales_seen;
+end
+
+%% === 4. Selected boxes, sorted by power (mean over modalities)
+% power of each box in each modality, aligned on the box index
+power_mod = nan(nmod, n_boxes);
+for iMod = 1:nmod
+    Labels = obj.box_labels(iMod);
+    power_mod(iMod, Labels.index) = Labels.power;
+end
+
+% geometry is identical across modalities: take it from the first one
+Labels = obj.box_labels(1);
+Fused  = be_labels_subset(Labels, isSelected(Labels.index));
+Fused.power    = mean(power_mod(:, Fused.index), 1);
+Fused.modality = ones(1, numel(Fused.index));
+Fused = be_sort_labels_by_power(Fused);
 
 % Keep only strongest t-f box
 if OPTIONS.wavelet.single_box
     Fused = be_labels_subset(Fused, 1:min(1, numel(Fused.index)));
 end
 
-% === 5. Export
+%% === 5. Export to the legacy fields
 OPTIONS.automatic.selected_samples = to_matrix(Fused, true);
 
+% per-modality bookkeeping kept for downstream code
+for iMod = 1:nmod
+    Labels      = obj.box_labels(iMod);
+    SelectedBox = be_labels_subset(Labels, isSelected(Labels.index));
+    SelectedBox = be_sort_labels_by_power(SelectedBox);
+    SelectedBox.energy = 100*SelectedBox.power/sum(SelectedBox.power);
+
+    OPTIONS.automatic.Modality(iMod).selected_jk = to_matrix(SelectedBox, false);
+    OPTIONS.automatic.selected_values{iMod} = [SelectedBox.power ; SelectedBox.energy ; ones(1, numel(SelectedBox.index))];
+end
+
 if OPTIONS.optional.verbose
-    fprintf('%s, wavelet selected boxes: you kept %d t-f boxes over a total of %d. (%.1f %% of the total energy) \n', OPTIONS.mandatory.pipeline, numel(Fused.index), nbb, 100*pc_power);
+    fprintf('%s, wavelet selected boxes: you kept %d t-f boxes over a total of %d. (%.1f %% of the total energy) \n', OPTIONS.mandatory.pipeline, numel(Fused.index), n_boxes, 100*pc_power);
 end
 
 end
@@ -147,4 +178,34 @@ function M = to_matrix(L, with_modality)
     if with_modality
         M = [M ; L.modality];
     end
+end
+
+function L = be_sort_labels_by_power(L)
+% BE_SORT_LABELS_BY_POWER sorts the boxes of a label structure by
+% decreasing power (field L.power). Nothing is removed.
+
+    [~, I] = sort(L.power, 'descend');
+    L = be_labels_subset(L, I);
+
+end
+
+function S = be_select_boxes_by_power(Labels, pc_power)
+% BE_SELECT_BOXES_BY_POWER keeps the strongest boxes of one modality until
+% pc_power (0-1) of the total power is reached.
+%
+%   INPUTS:
+%       -   Labels   :   structure from be_wavelet_box_labels
+%       -   pc_power :   fraction of the power to keep (e.g. 0.99)
+%
+%   OUTPUTS:
+%       -   S        :   Labels restricted to the kept boxes, ordered by
+%                        decreasing power, with an extra field
+%           .energy  :   100*power/sum(kept power), in %
+
+    L  = be_sort_labels_by_power(Labels);
+    Ic = find(cumsum(L.power)/sum(L.power) <= pc_power, 1, 'last');
+    
+    S        = be_labels_subset(L, 1:Ic);
+    S.energy = 100*S.power/sum(S.power);
+
 end
