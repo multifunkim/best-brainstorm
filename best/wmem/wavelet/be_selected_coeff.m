@@ -76,10 +76,10 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
     % in the total power.
     n_edge = OPTIONS.wavelet.edge_boxes;
     
-    % Time window of interest (also removes edge effect)
-    t1 = max(OPTIONS.mandatory.DataTime(5), OPTIONS.optional.TimeSegment(1));
-    t2 = min(OPTIONS.mandatory.DataTime(end-5), OPTIONS.optional.TimeSegment(end));
-    
+    % Time window of interest
+    t1 = max(OPTIONS.mandatory.DataTime(1),   OPTIONS.optional.TimeSegment(1));
+    t2 = min(OPTIONS.mandatory.DataTime(end), OPTIONS.optional.TimeSegment(end));
+
     % Scales of interest (empty = all scales of the decomposition, which are
     % the same for every modality)
     if isempty(OPTIONS.wavelet.selected_scales)
