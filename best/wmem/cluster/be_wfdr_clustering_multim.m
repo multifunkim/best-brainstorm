@@ -75,10 +75,13 @@ for ii = 1 : nbb
     for jj = 1 : numel(OPTIONS.mandatory.DataTypes)
         box_in_Mod = ii;% OPTIONS.automatic.selected_samples(1,ii);
         if box_in_Mod
-%           ST = OPTIONS.automatic.Modality(jj).selected_jk(4,box_in_Mod);  % previously 5 instead of 4
-%           ND = OPTIONS.automatic.Modality(jj).selected_jk(5,box_in_Mod);  % previously 6 instead of 5         
-            ST = OPTIONS.automatic.selected_samples(4,box_in_Mod);  % previously 5 instead of 4
-            ND = OPTIONS.automatic.selected_samples(5,box_in_Mod);  % previously 6 instead of 5  
+            fs = OPTIONS.automatic.sampling_rate;
+            t0 = OPTIONS.mandatory.DataTime(1);     % time of the first true sample
+            Ns = numel(OPTIONS.mandatory.DataTime); % number of true samples
+            
+            ST = max(round((OPTIONS.automatic.selected_samples(4,box_in_Mod) - t0)*fs) + 1, 1);
+            ND = min(round((OPTIONS.automatic.selected_samples(5,box_in_Mod) - t0)*fs), Ns);
+
             [scores, OPTIONS] = be_msp(OPTIONS.automatic.Modality(jj).data(:,ST:ND), OPTIONS.automatic.Modality(jj).gain_struct, OPTIONS);
             
             if isempty(OPTIONS.optional.clustering.clusters)
