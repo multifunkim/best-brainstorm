@@ -32,9 +32,9 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
 %          |- OPTIONS       : Keep track of parameters
 %                           with the seleted wavelet coefficients
 %                           OPTIONS.automatic.selected_samples (7 x nboxes):
-%                               [index; scale; k; win_l; win_r; time; modality]
+%                               [index; scale; k; t_start; t_end; time; modality]
 %                           OPTIONS.automatic.Modality(i).selected_jk (6 x nboxes):
-%                               [index; scale; k; win_l; win_r; time]
+%                               [index; scale; k; t_start; t_end; time]
 %                           OPTIONS.automatic.selected_values{i} (3 x nboxes):
 %                               [power; energy (%); 1]
 %                           Boxes are the union over modalities, sorted by
@@ -101,7 +101,7 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
         SelectedBox = be_select_boxes_by_power(Labels, pc_power);
     
         % select by time and scale
-        in_time  = box_in_window(SelectedBox, t1, t2, true);
+        in_time  = box_in_window(SelectedBox, t1, t2, false);
         in_scale = ismember(SelectedBox.scale, OPTIONS.wavelet.selected_scales);
     
         isSelected(SelectedBox.index(in_time & in_scale)) = true;
@@ -163,7 +163,7 @@ end
 % -------------------------------------------------------------------------
 function M = to_matrix(L, with_modality)
 % Legacy matrix layout expected by downstream code.
-    M = [L.index ; L.scale ; L.k ; L.win_l ; L.win_r ; L.time];
+    M = [L.index ; L.scale ; L.k ; L.t_start ; L.t_end ; L.time];
     if with_modality
         M = [M ; L.modality];
     end

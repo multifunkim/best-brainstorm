@@ -17,7 +17,6 @@ function Labels = be_wavelet_box_labels(WData, OPTIONS, obj, SData)
 %       -   obj     :   structure with
 %                           obj.t0                  : time of first true sample
 %                           obj.info_extension.start: first true sample in the extended data
-%                           obj.info_extension.end  : last  true sample in the extended data
 %
 %   OUTPUTS:
 %       -   Labels  :   structure of row vectors, one entry per box, boxes
@@ -27,9 +26,6 @@ function Labels = be_wavelet_box_labels(WData, OPTIONS, obj, SData)
 %           .k      : position of the box within its scale
 %           .time   : time of the box centre (s)
 %           .power  : mean power over sensors of the coefficient
-%           .win_l  : left  edge of the box, in true (non-extended) samples
-%           .win_r  : right edge of the box, in true (non-extended) samples
-%                     (win_l/win_r are sample indices clipped to the data)
 %           .t_start, .t_end : start and end of the box in time (s),
 %                     time -/+ 2^(scale-1)/fs, not clipped
 %           .edge_dist : number of boxes between this box and the nearest
@@ -77,7 +73,6 @@ function Labels = be_wavelet_box_labels(WData, OPTIONS, obj, SData)
     fs  = OPTIONS.automatic.sampling_rate;
     
     ext_start   = obj.info_extension.start;
-    ext_end     = obj.info_extension.end;
     t0_extended = obj.t0 - (ext_start-1)/fs;  % time t0 in the extended data
     
     index     = [];
@@ -116,14 +111,6 @@ function Labels = be_wavelet_box_labels(WData, OPTIONS, obj, SData)
     power     = [power, power_c];
     is_approx = [false(1,numel(index)-nc), true(1,nc)];
 
-    % Box extent in extended-data samples
-    box_l = (k-1).*(2.^scale) + 1;
-    box_r =  k   .*(2.^scale);
-    
-    % Box edges in the true data samples (not extended), clipped to the data
-    win_l = max(box_l, ext_start) - ext_start + 1;
-    win_r = min(box_r, ext_end)   - ext_start + 1;
-
     % Box start and end in time (s), not clipped. The box spans 2^scale
     % samples, so it extends 2^(scale-1)/fs on each side of its centre.
     t_start = time - 2.^(scale-1)/fs;
@@ -138,8 +125,6 @@ function Labels = be_wavelet_box_labels(WData, OPTIONS, obj, SData)
                     'k',     k, ...
                     'time',  time, ...
                     'power', power, ...
-                    'win_l', win_l, ...
-                    'win_r', win_r, ...
                     'edge_dist', edge_dist, ...
                     'is_approx', is_approx, ...
                     't_start', t_start, ...
