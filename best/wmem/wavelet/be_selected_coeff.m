@@ -65,7 +65,6 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
 % -------------------------------------------------------------------------   
 
     n_boxes = size(WM{1}, 2);  % number of boxes (extended)
-    fs      = OPTIONS.automatic.sampling_rate;
     
     % By default, we keep 99pc of power for EEG/MEG, 100% of power for fNIRS
     pc_power = OPTIONS.wavelet.energy_threshold;
@@ -76,10 +75,10 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
     % in the total power.
     n_edge = OPTIONS.wavelet.edge_boxes;
     
-    % Time window of interest
+    % Time window of interest (within the data)
     t1 = max(OPTIONS.mandatory.DataTime(1),   OPTIONS.optional.TimeSegment(1));
     t2 = min(OPTIONS.mandatory.DataTime(end), OPTIONS.optional.TimeSegment(end));
-
+    
     % Scales of interest (empty = all scales of the decomposition, which are
     % the same for every modality)
     if isempty(OPTIONS.wavelet.selected_scales)
@@ -102,7 +101,7 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
         SelectedBox = be_select_boxes_by_power(Labels, pc_power);
     
         % select by time and scale
-        in_time  = box_in_window(SelectedBox, fs, t1, t2, false);
+        in_time  = box_in_window(SelectedBox, t1, t2, true);
         in_scale = ismember(SelectedBox.scale, OPTIONS.wavelet.selected_scales);
     
         isSelected(SelectedBox.index(in_time & in_scale)) = true;
@@ -123,6 +122,10 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
     Fused.modality = ones(1, numel(Fused.index));
     Fused = be_sort_labels_by_power(Fused);
     
+    % Keep only strongest t-f box
+    if OPTIONS.wavelet.single_box
+        Fused = be_labels_subset(Fused, 1:min(1, numel(Fused.index)));
+    end
     
     %% === 5. Export to the legacy fields
     OPTIONS.automatic.selected_samples = to_matrix(Fused, true);
@@ -144,18 +147,16 @@ function [OPTIONS] = be_selected_coeff(WM, obj, OPTIONS)
 
 end
 
+
 % -------------------------------------------------------------------------
-function in_win = box_in_window(L, fs, t1, t2, touch_is_inside)
-% True for boxes that overlap [t1, t2]. A box is represented by its centre
-% +/- 2^(scale-1)/fs/2.  touch_is_inside decides whether a box that only
+function in_win = box_in_window(L, t1, t2, touch_is_inside)
+% True for boxes that overlap [t1, t2], using the box extent
+% [L.t_start, L.t_end]. touch_is_inside decides whether a box that only
 % touches t1 or t2 counts as inside.
-    half = 2.^(L.scale-1)/fs/2;
-    tmi  = L.time - half;
-    tma  = L.time + half;
     if touch_is_inside
-        in_win = ~((tma <  t1) | (tmi >  t2));
+        in_win = ~((L.t_end <  t1) | (L.t_start >  t2));
     else
-        in_win = ~((tma <= t1) | (tmi >= t2));
+        in_win = ~((L.t_end <= t1) | (L.t_start >= t2));
     end
 end
 

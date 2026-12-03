@@ -1,4 +1,4 @@
-function Labels = be_wavelet_box_labels(obj, WData, SData, OPTIONS)
+function Labels = be_wavelet_box_labels(WData, OPTIONS, obj, SData)
 % BE_WAVELET_BOX_LABELS describes every time-frequency box of a wavelet
 % decomposition: where it sits in the coefficient matrix, which scale it
 % belongs to, when it happens and how much power it carries.
@@ -29,6 +29,9 @@ function Labels = be_wavelet_box_labels(obj, WData, SData, OPTIONS)
 %           .power  : mean power over sensors of the coefficient
 %           .win_l  : left  edge of the box, in true (non-extended) samples
 %           .win_r  : right edge of the box, in true (non-extended) samples
+%                     (win_l/win_r are sample indices clipped to the data)
+%           .t_start, .t_end : start and end of the box in time (s),
+%                     time -/+ 2^(scale-1)/fs, not clipped
 %           .edge_dist : number of boxes between this box and the nearest
 %                     border of the EXTENDED data, within its own scale
 %                     (0 = outermost box). Padding is NOT treated as edge:
@@ -120,6 +123,11 @@ function Labels = be_wavelet_box_labels(obj, WData, SData, OPTIONS)
     % Box edges in the true data samples (not extended), clipped to the data
     win_l = max(box_l, ext_start) - ext_start + 1;
     win_r = min(box_r, ext_end)   - ext_start + 1;
+
+    % Box start and end in time (s), not clipped. The box spans 2^scale
+    % samples, so it extends 2^(scale-1)/fs on each side of its centre.
+    t_start = time - 2.^(scale-1)/fs;
+    t_end   = time + 2.^(scale-1)/fs;
     
     % Distance (in whole boxes) to the nearest border of the EXTENDED data,
     % within the box's own scale (k-1 boxes on the left, nj-k on the right).
@@ -133,6 +141,8 @@ function Labels = be_wavelet_box_labels(obj, WData, SData, OPTIONS)
                     'win_l', win_l, ...
                     'win_r', win_r, ...
                     'edge_dist', edge_dist, ...
-                    'is_approx', is_approx);
+                    'is_approx', is_approx, ...
+                    't_start', t_start, ...
+                    't_end', t_end);
 
 end
