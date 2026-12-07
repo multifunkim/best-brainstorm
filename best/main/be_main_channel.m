@@ -130,7 +130,11 @@ for ii = 1 : nMod
 end
 
 if isfield(HeadModel, 'GoodVertex') && ~isempty(HeadModel.GoodVertex)
-    OPTIONS.automatic.GoodVertex = HeadModel.GoodVertex;
+    if size(HeadModel.GoodVertex, 1) > 1
+        OPTIONS.automatic.GoodVertex = HeadModel.GoodVertex';
+    else
+        OPTIONS.automatic.GoodVertex = HeadModel.GoodVertex;
+    end
 else
     OPTIONS.automatic.GoodVertex = 1:size(HeadModel.Gain, 2);
 end
