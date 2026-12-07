@@ -1,4 +1,4 @@
-function [OPTIONS, selected_source, cellstruct] = be_create_clusters(nm, scores, OPTIONS)
+function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, scores, OPTIONS)
 %CREATE_CLUSTERS Creates clusters with a neighbor matrix.
 %   C = CREATE_CLUSTERS(NEIGHBORS, SCORES,OPTIONS)
 %   returns a 1xNS  matrix in C with a cluster number for each dipole.
@@ -60,87 +60,82 @@ clear Def_OPTIONS
 
 %Adds connectivity on the diagonal (there should be zeros on the diagonal of nm
 %initially)
-nm=nm+speye(size(nm));
+%
 
 % Initialization
 % Number of sources
 nb_sources = numel(scores);     
 
-% Setting the neighbor matrix to the appropriate degree
-neighborhood = nm^OPTIONS.clustering.neighborhood_order;
-
 % Sort the scores then find which indices are greater than the threshold
 [sorted_scores, indices] = sort(scores,'descend');
 
-thresh_index = nb_sources;
+nSource = nb_sources;
 if OPTIONS.clustering.MSP_scores_threshold
-    thresh_index = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
+    nSource = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
 end
 
-
 % The tresh_index will be empty if no score are greater than the threshold
-if isempty(thresh_index)
-    thresh_index = -1;
+if isempty(nSource)
+    return;
 end
 
 % intialization
-ii = 1;
 selected_source = zeros(nb_sources,1);
-cluster_no = 1;
+cluster_no      = 1;
 
 % Cluster creation
 % Clusters will be created until one of the condition is reached.
 % Conditions are the threshold and the number parameters
-while (ii <= thresh_index)
+for (iSource  = 1:nSource)
     % The node with the highest score is selected
-    node = indices(ii);
+    node = indices(iSource);
+
     % Verification that the node is not part of a cluster
-    if selected_source(node) == 0
-        
-        % Getting the neighbors of the node
-        % neighbors = unique([find(neighborhood(node,:)) node]);
-        neighbors = find(neighborhood(node,:));
-        
-        % If a node is already in a cluster, it stays in the old cluster.
-        neighbors(selected_source(neighbors) ~= 0) = [];
-        
-        
-        % Saving the cluster if its big enough (minimum 3 dipoles)
-        if numel(neighbors) >= 3
-            selected_source(neighbors) = cluster_no;
-%             clusters{1,cluster_no} = neighbors;
-            cluster_no = cluster_no + 1;
-        end
+    if selected_source(node) > 0
+        continue
     end
-    ii = ii + 1;
+
+    % Get the unassigned vertices
+    available = find(selected_source == 0);
+
+    % Build the graph from the remaining vertices
+    G = graph(VertConn(available, available));
+
+    % Find the component containing the selected node
+    idx = nearest(G, find(available == node), OPTIONS.clustering.neighborhood_order);
+
+    % Saving the cluster if its big enough (minimum 3 dipoles)
+    if numel(idx) >= 3
+        selected_source(available(idx)) = cluster_no;
+        selected_source(node) = cluster_no;
+        cluster_no = cluster_no + 1;
+    end
 end
 
 % After the first pass is completed, we make sure that all the dipoles over
 % the threshold were selected.
 % The 'free' dipoles are merged to the lowest nearest cluster.
-free_nodes = indices(selected_source(indices(1:thresh_index))==0);
+free_nodes = indices(selected_source(indices(1:nSource))==0);
+
 for ii = 1:numel(free_nodes)
     % Getting the neighbors of the free_node
-    %neighbors = unique([find(neighborhood(free_nodes(ii),:)) free_nodes(ii)]);
-    neighbors = find(neighborhood(free_nodes(ii),:));
-    
+    neighbors = find(VertConn(free_nodes(ii),:));
+
     % Selecting the lowers closest cluster (removing the cluster 0)
     neighbors(selected_source(neighbors) == 0) = [];
     cluster_no = min(selected_source(neighbors));
-    
+
     % Adding the free node to the cluster
     if ~isempty(cluster_no )
-%         clusters{1 ,cluster_no} = ...
-%             [clusters{1 ,cluster_no} free_nodes(ii)];
         selected_source(free_nodes(ii)) = cluster_no;
     end
 end
 
 if nargout > 2
     cellstruct = cell(1, max(selected_source));
-    for ii = 1 : max(selected_source)
-        cellstruct(ii) = {find(selected_source == ii)'};
+    for iSource = 1 : max(selected_source)
+        cellstruct(iSource) = {find(selected_source == iSource)'};
     end
 end
 
-return
+end
