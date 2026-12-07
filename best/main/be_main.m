@@ -197,7 +197,8 @@ function Def_OPTIONS=   BEst_defaults()
     Def_OPTIONS.clustering.MSP_window               = 10;
     Def_OPTIONS.clustering.clusters_type            = 'static';
     Def_OPTIONS.clustering.MSP_scores_threshold     = 0;
-    
+    Def_OPTIONS.clustering.min_vertex               = 3;
+
     % MEM model (reference law)
     Def_OPTIONS.model.active_mean_method            = 2;
     Def_OPTIONS.model.alpha_method                  = 3; 
