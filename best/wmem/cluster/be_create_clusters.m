@@ -46,7 +46,8 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, s
 % Default options settings
 Def_OPTIONS.clustering = struct(...
     'neighborhood_order',   4, ...
-    'MSP_scores_threshold', 0 );
+                                'MSP_scores_threshold', 0, ...
+                                'min_vetex',            3);
 
 % Return empty OPTIONS structure
 if (nargin == 0)
@@ -105,7 +106,7 @@ for (iSource  = 1:nSource)
     idx = nearest(G, find(available == node), OPTIONS.clustering.neighborhood_order);
 
     % Saving the cluster if its big enough (minimum 3 dipoles)
-    if numel(idx) >= 3
+    if numel(idx) >= OPTIONS.clustering.min_vertex
         selected_source(available(idx)) = cluster_no;
         selected_source(node) = cluster_no;
         cluster_no = cluster_no + 1;
