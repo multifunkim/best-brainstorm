@@ -91,17 +91,18 @@ for (iSource  = 1:nSource)
 
     % Get the unassigned vertices
     available = find(selected_source == 0);
+    seed = find(available == node);
 
     % Build the graph from the remaining vertices
     G = graph(VertConn(available, available));
 
     % Find the component containing the selected node
-    idx = nearest(G, find(available == node), OPTIONS.clustering.neighborhood_order);
+    idx = available(nearest(G, seed, OPTIONS.clustering.neighborhood_order));
+    idx = [node; idx];
 
-    % Saving the cluster if its big enough (minimum 3 dipoles)
+    % Saving the cluster if its big enough (by default: 3 dipoles)
     if numel(idx) >= OPTIONS.clustering.min_vertex
-        selected_source(available(idx)) = cluster_no;
-        selected_source(node) = cluster_no;
+        selected_source(idx) = cluster_no;
         cluster_no = cluster_no + 1;
     end
 end
