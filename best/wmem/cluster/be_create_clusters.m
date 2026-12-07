@@ -41,27 +41,20 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, s
 %    along with BEst. If not, see <http://www.gnu.org/licenses/>.
 % -------------------------------------------------------------------------
 
-%mem = [OPTIONS.InverseMethod  ', (clustering)'];
-
 % Default options settings
 Def_OPTIONS.clustering = struct(...
-    'neighborhood_order',   4, ...
+                                'neighborhood_order',   4, ...
                                 'MSP_scores_threshold', 0, ...
                                 'min_vetex',            3);
 
 % Return empty OPTIONS structure
 if (nargin == 0)
     OPTIONS = Def_OPTIONS;
-%     clusters = [];
     return
 end
 % Check field names of passed OPTIONS and fill missing ones with default values
 OPTIONS = be_struct_copy_fields(OPTIONS, Def_OPTIONS, {'clustering'});
 clear Def_OPTIONS
-
-%Adds connectivity on the diagonal (there should be zeros on the diagonal of nm
-%initially)
-%
 
 % Initialization
 % Number of sources
@@ -117,18 +110,21 @@ end
 % the threshold were selected.
 % The 'free' dipoles are merged to the lowest nearest cluster.
 free_nodes = indices(selected_source(indices(1:nSource))==0);
+while ~isempty(free_nodes)
 
-for ii = 1:numel(free_nodes)
     % Getting the neighbors of the free_node
-    neighbors = find(VertConn(free_nodes(ii),:));
+    neighbors = find(VertConn(free_nodes(1),:));
 
     % Selecting the lowers closest cluster (removing the cluster 0)
     neighbors(selected_source(neighbors) == 0) = [];
     cluster_no = min(selected_source(neighbors));
 
     % Adding the free node to the cluster
-    if ~isempty(cluster_no )
-        selected_source(free_nodes(ii)) = cluster_no;
+    if ~isempty(cluster_no)
+        selected_source(free_nodes(1)) = cluster_no;
+        free_nodes = free_nodes(2:end);
+    else
+        free_nodes = [free_nodes(2:end), free_nodes(1)];
     end
 end
 
