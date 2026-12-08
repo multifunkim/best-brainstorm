@@ -17,7 +17,15 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, s
 %   Conditions are : No more dipoles have a SCORE above the THRESHOLD
 %
 %   NOTE2:
-%   A cluster must have at least 3 dipoles to be created.
+%   A cluster must have at least OPTIONS.clustering.min_vertex dipoles
+%   (default: 3) to be created.
+%
+%   NOTE3:
+%   Each cluster is a single connected component of the mesh. Free dipoles
+%   (above threshold but not in any cluster) are merged to an adjacent
+%   cluster using direct neighbors only (VertConn), not the
+%   neighborhood_order-th power of the matrix. Free dipoles that cannot be
+%   attached to any cluster (e.g. isolated vertices) stay in the null parcel.
 %
 %% ==============================================
 % Copyright (C) 2011 - LATIS Team
@@ -45,7 +53,7 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, s
 Def_OPTIONS.clustering = struct(...
                                 'neighborhood_order',   4, ...
                                 'MSP_scores_threshold', 0, ...
-                                'min_vetex',            3);
+                                'min_vertex',           3);
 
 % Return empty OPTIONS structure
 if (nargin == 0)
@@ -58,7 +66,11 @@ clear Def_OPTIONS
 
 % Initialization
 % Number of sources
-nb_sources = numel(scores);     
+nb_sources = numel(scores);
+
+% Outputs are always assigned, even on early return
+selected_source = zeros(nb_sources,1);
+cellstruct      = {};
 
 % Sort the scores then find which indices are greater than the threshold
 [sorted_scores, indices] = sort(scores,'descend');
@@ -68,14 +80,13 @@ if OPTIONS.clustering.MSP_scores_threshold
     nSource = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
 end
 
-% The tresh_index will be empty if no score are greater than the threshold
+% nSource is empty if no score is greater than the threshold
 if isempty(nSource)
     return;
 end
 
-% intialization
-selected_source = zeros(nb_sources,1);
-cluster_no      = 1;
+% Initialization
+cluster_no = 1;
 
 % Cluster creation
 % Clusters will be created until one of the condition is reached.
@@ -111,21 +122,28 @@ end
 % the threshold were selected.
 % The 'free' dipoles are merged to the lowest nearest cluster.
 free_nodes = indices(selected_source(indices(1:nSource))==0);
-while ~isempty(free_nodes)
+free_nodes = free_nodes(:);
+nStall     = 0;    % consecutive free nodes that could not be attached
 
-    % Getting the neighbors of the free_node
-    neighbors = find(VertConn(free_nodes(1),:));
+% Stop when a full pass over the queue attaches nothing: the remaining
+% nodes have no labelled neighbor and never will (isolated vertices, or
+% components that never reached min_vertex). They stay in the null parcel.
+while ~isempty(free_nodes) && nStall < numel(free_nodes)
+    freeNode = free_nodes(1);
 
-    % Selecting the lowers closest cluster (removing the cluster 0)
-    neighbors(selected_source(neighbors) == 0) = [];
-    cluster_no = min(selected_source(neighbors));
+    % Labels of the direct neighbors of the free node (excluding null parcel)
+    neighborLabels = selected_source(VertConn(freeNode,:));
+    neighborLabels = neighborLabels(neighborLabels > 0);
 
-    % Adding the free node to the cluster
-    if ~isempty(cluster_no)
-        selected_source(free_nodes(1)) = cluster_no;
-        free_nodes = free_nodes(2:end);
+    if ~isempty(neighborLabels)
+        % Attach the free node to the lowest-numbered adjacent cluster
+        selected_source(freeNode) = min(neighborLabels);
+        free_nodes(1) = [];
+        nStall = 0;
     else
-        free_nodes = [free_nodes(2:end), free_nodes(1)];
+        % Retry later: a neighbor may get labelled in the meantime
+        free_nodes = [free_nodes(2:end); freeNode];
+        nStall = nStall + 1;
     end
 end
 
