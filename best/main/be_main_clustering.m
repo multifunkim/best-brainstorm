@@ -36,26 +36,7 @@ function [OPTIONS, obj] = be_main_clustering(obj, OPTIONS)
 %    You should have received a copy of the GNU General Public License
 %    along with BEst. If not, see <http://www.gnu.org/licenses/>.
 % -------------------------------------------------------------------------   
-
-   %% ===== User-provided clusters   ===== %%
-    if isfield(OPTIONS.optional.clustering, 'clusters') && ~isempty(OPTIONS.optional.clustering.clusters)
-        if strcmp( OPTIONS.mandatory.pipeline, 'wMEM' )
-            CLS   = OPTIONS.optional.clustering.clusters * ones(1,size(OPTIONS.automatic.Modality(1).selected_jk, 2));
-            SCR   = [];
-        else
-            CLS   = OPTIONS.optional.clustering.clusters * ones(1,size(OPTIONS.automatic.Modality(1).data, 2));
-            SCR   = [];
-        end
-
-        % the final scores (SCR), clusters (CLS)
-        obj.SCR   = SCR;
-        obj.CLS   = CLS;
-        
-        return;
-    end
-
     %% ===== Sources prescoring - MSP (ref. Mattout et al. 2006) and clustering  ===== %%
-
     [OPTIONS] = be_switch_precision(OPTIONS, 'single');
     switch OPTIONS.mandatory.pipeline
         case 'cMEM'
@@ -67,10 +48,18 @@ function [OPTIONS, obj] = be_main_clustering(obj, OPTIONS)
     end   
     [OPTIONS] = be_switch_precision(OPTIONS, 'double');
     
-    % the final scores (SCR), clusters (CLS) and alpha's (ALPHA)
+    % the final scores (SCR), and clusters (CLS)
     obj.SCR   = SCR;
     obj.CLS   = CLS;
 
+   %% ===== User-provided clusters   ===== %%
+   % If the user provided cluster, then we replace the automatic clustering
+   % by the provided cluster. We keep the score for the alpha
+   % initialization. 
+    if isfield(OPTIONS.optional.clustering, 'clusters') && ~isempty(OPTIONS.optional.clustering.clusters)
+        CLS     = repmat(OPTIONS.optional.clustering.clusters, 1, size(obj.CLS, 2));
+        obj.CLS = CLS;
+    end
 end
 
 

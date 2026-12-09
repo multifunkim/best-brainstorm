@@ -1,4 +1,4 @@
-function [OPTIONS, selected_source, cellstruct] = be_create_clusters(nm, scores, OPTIONS)
+function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, scores, OPTIONS)
 %CREATE_CLUSTERS Creates clusters with a neighbor matrix.
 %   C = CREATE_CLUSTERS(NEIGHBORS, SCORES,OPTIONS)
 %   returns a 1xNS  matrix in C with a cluster number for each dipole.
@@ -17,7 +17,15 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(nm, scores,
 %   Conditions are : No more dipoles have a SCORE above the THRESHOLD
 %
 %   NOTE2:
-%   A cluster must have at least 3 dipoles to be created.
+%   A cluster must have at least OPTIONS.clustering.min_vertex dipoles
+%   (default: 3) to be created.
+%
+%   NOTE3:
+%   Each cluster is a single connected component of the mesh. Free dipoles
+%   (above threshold but not in any cluster) are merged to an adjacent
+%   cluster using direct neighbors only (VertConn), not the
+%   neighborhood_order-th power of the matrix. Free dipoles that cannot be
+%   attached to any cluster (e.g. isolated vertices) stay in the null parcel.
 %
 %% ==============================================
 % Copyright (C) 2011 - LATIS Team
@@ -40,107 +48,93 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(nm, scores,
 %    You should have received a copy of the GNU General Public License
 %    along with BEst. If not, see <http://www.gnu.org/licenses/>.
 % -------------------------------------------------------------------------
-
-%mem = [OPTIONS.InverseMethod  ', (clustering)'];
-
-% Default options settings
-Def_OPTIONS.clustering = struct(...
-    'neighborhood_order',   4, ...
-    'MSP_scores_threshold', 0 );
-
-% Return empty OPTIONS structure
-if (nargin == 0)
-    OPTIONS = Def_OPTIONS;
-%     clusters = [];
-    return
-end
-% Check field names of passed OPTIONS and fill missing ones with default values
-OPTIONS = be_struct_copy_fields(OPTIONS, Def_OPTIONS, {'clustering'});
-clear Def_OPTIONS
-
-%Adds connectivity on the diagonal (there should be zeros on the diagonal of nm
-%initially)
-nm=nm+speye(size(nm));
-
-% Initialization
-% Number of sources
-nb_sources = numel(scores);     
-
-% Setting the neighbor matrix to the appropriate degree
-neighborhood = nm^OPTIONS.clustering.neighborhood_order;
-
-% Sort the scores then find which indices are greater than the threshold
-[sorted_scores, indices] = sort(scores,'descend');
-
-thresh_index = nb_sources;
-if OPTIONS.clustering.MSP_scores_threshold
-    thresh_index = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
-end
-
-
-% The tresh_index will be empty if no score are greater than the threshold
-if isempty(thresh_index)
-    thresh_index = -1;
-end
-
-% intialization
-ii = 1;
-selected_source = zeros(nb_sources,1);
-cluster_no = 1;
-
-% Cluster creation
-% Clusters will be created until one of the condition is reached.
-% Conditions are the threshold and the number parameters
-while (ii <= thresh_index)
-    % The node with the highest score is selected
-    node = indices(ii);
-    % Verification that the node is not part of a cluster
-    if selected_source(node) == 0
+    % Default options settings
+    Def_OPTIONS.clustering = struct(...
+                                    'neighborhood_order',   4, ...
+                                    'MSP_scores_threshold', 0, ...
+                                    'min_vertex',           3);
+    
+    % Return empty OPTIONS structure
+    if (nargin == 0)
+        OPTIONS         = Def_OPTIONS;
+        selected_source = [];
+        cellstruct      = [];
+        return
+    end
+    
+    % Check field names of passed OPTIONS and fill missing ones with default values
+    OPTIONS = be_struct_copy_fields(OPTIONS, Def_OPTIONS, {'clustering'});
+         
+    % Initialize outputs
+    nSources        = numel(scores);
+    selected_source = zeros(nSources, 1);
+    cellstruct      = {};
+    
+    % Sort the scores then find which indices are greater than the threshold
+    [sorted_scores, indices] = sort(scores, 'descend');
+    if OPTIONS.clustering.MSP_scores_threshold > 0
+        nSources = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
+    end
+    
+    % nSource is empty if no score is greater than the threshold
+    if isempty(nSources)
+        return;
+    end
         
-        % Getting the neighbors of the node
-        % neighbors = unique([find(neighborhood(node,:)) node]);
-        neighbors = find(neighborhood(node,:));
-        
-        % If a node is already in a cluster, it stays in the old cluster.
-        neighbors(selected_source(neighbors) ~= 0) = [];
-        
-        
-        % Saving the cluster if its big enough (minimum 3 dipoles)
-        if numel(neighbors) >= 3
-            selected_source(neighbors) = cluster_no;
-%             clusters{1,cluster_no} = neighbors;
+    % First pass; go over each source and try to assign it to a cluster.
+    cluster_no = 1;
+    for iSource  = 1:nSources
+        node = indices(iSource);
+        % Verification that the node is not part of a cluster
+        if selected_source(node) > 0
+            continue
+        end
+    
+        % Get the unassigned vertices
+        available = find(selected_source == 0);
+        seed      = find(available == node);
+    
+        % Build the graph from the remaining vertices
+        G = graph(VertConn(available, available));
+    
+        % Find the component containing the selected node
+        idx = available(nearest(G, seed, OPTIONS.clustering.neighborhood_order));
+        idx = [node; idx];
+    
+        % Saving the cluster if its big enough (by default: 3 dipoles)
+        if numel(idx) >= OPTIONS.clustering.min_vertex
+            selected_source(idx) = cluster_no;
             cluster_no = cluster_no + 1;
         end
     end
-    ii = ii + 1;
-end
-
-% After the first pass is completed, we make sure that all the dipoles over
-% the threshold were selected.
-% The 'free' dipoles are merged to the lowest nearest cluster.
-free_nodes = indices(selected_source(indices(1:thresh_index))==0);
-for ii = 1:numel(free_nodes)
-    % Getting the neighbors of the free_node
-    %neighbors = unique([find(neighborhood(free_nodes(ii),:)) free_nodes(ii)]);
-    neighbors = find(neighborhood(free_nodes(ii),:));
     
-    % Selecting the lowers closest cluster (removing the cluster 0)
-    neighbors(selected_source(neighbors) == 0) = [];
-    cluster_no = min(selected_source(neighbors));
+    % After the first pass is completed, we make sure that all the dipoles over
+    % the threshold were selected.
+    % The 'free' dipoles are merged to the lowest nearest cluster.
+    free_nodes = indices(selected_source(indices(1:nSources))==0);
+    free_nodes = free_nodes(:);
     
-    % Adding the free node to the cluster
-    if ~isempty(cluster_no )
-%         clusters{1 ,cluster_no} = ...
-%             [clusters{1 ,cluster_no} free_nodes(ii)];
-        selected_source(free_nodes(ii)) = cluster_no;
+    while ~isempty(free_nodes)
+        freeNode = free_nodes(1);
+    
+        % Labels of the direct neighbors of the free node (excluding null parcel)
+        neighborLabels = selected_source(VertConn(freeNode,:));
+        neighborLabels = neighborLabels(neighborLabels > 0);
+    
+        if ~isempty(neighborLabels)
+            % Attach the free node to the lowest-numbered adjacent cluster
+            selected_source(freeNode) = min(neighborLabels);
+            free_nodes  = free_nodes(2:end);
+        else
+            % Retry later: a neighbor may get labelled in the meantime
+            free_nodes  = [free_nodes(2:end); freeNode];
+        end
+    end
+    
+    if nargout > 2
+        cellstruct = cell(1, max(selected_source));
+        for iCluster = 1 : max(selected_source)
+            cellstruct(iCluster) = {find(selected_source == iCluster)'};
+        end
     end
 end
-
-if nargout > 2
-    cellstruct = cell(1, max(selected_source));
-    for ii = 1 : max(selected_source)
-        cellstruct(ii) = {find(selected_source == ii)'};
-    end
-end
-
-return

@@ -1,4 +1,4 @@
-function [alpha, OPTIONS] = be_mne2alpha(obj, OPTIONS)
+function [alpha, OPTIONS] = be_mne2alpha(obj, CLS, OPTIONS)
 % BE_GAIN2ALPHA computes the initial probability of a parcel being active in 
 %   the MEM using the % of MNE energy within each parcels
 %
