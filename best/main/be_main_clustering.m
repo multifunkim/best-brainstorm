@@ -48,7 +48,7 @@ function [OPTIONS, obj] = be_main_clustering(obj, OPTIONS)
     end   
     [OPTIONS] = be_switch_precision(OPTIONS, 'double');
     
-    % the final scores (SCR), clusters (CLS) and alpha's (ALPHA)
+    % the final scores (SCR), and clusters (CLS)
     obj.SCR   = SCR;
     obj.CLS   = CLS;
 
