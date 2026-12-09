@@ -57,12 +57,8 @@ function [OPTIONS, obj] = be_main_clustering(obj, OPTIONS)
    % by the provided cluster. We keep the score for the alpha
    % initialization. 
     if isfield(OPTIONS.optional.clustering, 'clusters') && ~isempty(OPTIONS.optional.clustering.clusters)
-        if strcmp( OPTIONS.mandatory.pipeline, 'wMEM' )
-            CLS   = OPTIONS.optional.clustering.clusters * ones(1,size(OPTIONS.automatic.Modality(1).selected_jk, 2));
-        else
-            CLS   = OPTIONS.optional.clustering.clusters * ones(1,size(OPTIONS.automatic.Modality(1).data, 2));
-        end
-        obj.CLS   = CLS;
+        CLS     = repmat(OPTIONS.optional.clustering.clusters, 1, size(obj.CLS, 2));
+        obj.CLS = CLS;
     end
 end
 
