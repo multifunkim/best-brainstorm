@@ -48,110 +48,93 @@ function [OPTIONS, selected_source, cellstruct] = be_create_clusters(VertConn, s
 %    You should have received a copy of the GNU General Public License
 %    along with BEst. If not, see <http://www.gnu.org/licenses/>.
 % -------------------------------------------------------------------------
-
-% Default options settings
-Def_OPTIONS.clustering = struct(...
-                                'neighborhood_order',   4, ...
-                                'MSP_scores_threshold', 0, ...
-                                'min_vertex',           3);
-
-% Return empty OPTIONS structure
-if (nargin == 0)
-    OPTIONS = Def_OPTIONS;
-    return
-end
-% Check field names of passed OPTIONS and fill missing ones with default values
-OPTIONS = be_struct_copy_fields(OPTIONS, Def_OPTIONS, {'clustering'});
-clear Def_OPTIONS
-
-% Initialization
-% Number of sources
-nb_sources = numel(scores);
-
-% Outputs are always assigned, even on early return
-selected_source = zeros(nb_sources,1);
-cellstruct      = {};
-
-% Sort the scores then find which indices are greater than the threshold
-[sorted_scores, indices] = sort(scores,'descend');
-
-nSource = nb_sources;
-if OPTIONS.clustering.MSP_scores_threshold
-    nSource = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
-end
-
-% nSource is empty if no score is greater than the threshold
-if isempty(nSource)
-    return;
-end
-
-% Initialization
-cluster_no = 1;
-
-% Cluster creation
-% Clusters will be created until one of the condition is reached.
-% Conditions are the threshold and the number parameters
-for (iSource  = 1:nSource)
-    % The node with the highest score is selected
-    node = indices(iSource);
-
-    % Verification that the node is not part of a cluster
-    if selected_source(node) > 0
-        continue
+    % Default options settings
+    Def_OPTIONS.clustering = struct(...
+                                    'neighborhood_order',   4, ...
+                                    'MSP_scores_threshold', 0, ...
+                                    'min_vertex',           3);
+    
+    % Return empty OPTIONS structure
+    if (nargin == 0)
+        OPTIONS         = Def_OPTIONS;
+        selected_source = [];
+        cellstruct      = [];
+        return
     end
-
-    % Get the unassigned vertices
-    available = find(selected_source == 0);
-    seed = find(available == node);
-
-    % Build the graph from the remaining vertices
-    G = graph(VertConn(available, available));
-
-    % Find the component containing the selected node
-    idx = available(nearest(G, seed, OPTIONS.clustering.neighborhood_order));
-    idx = [node; idx];
-
-    % Saving the cluster if its big enough (by default: 3 dipoles)
-    if numel(idx) >= OPTIONS.clustering.min_vertex
-        selected_source(idx) = cluster_no;
-        cluster_no = cluster_no + 1;
+    
+    % Check field names of passed OPTIONS and fill missing ones with default values
+    OPTIONS = be_struct_copy_fields(OPTIONS, Def_OPTIONS, {'clustering'});
+         
+    % Initialize outputs
+    nSources        = numel(scores);
+    selected_source = zeros(nSources, 1);
+    cellstruct      = {};
+    
+    % Sort the scores then find which indices are greater than the threshold
+    [sorted_scores, indices] = sort(scores, 'descend');
+    if OPTIONS.clustering.MSP_scores_threshold > 0
+        nSources = find(sorted_scores >= OPTIONS.clustering.MSP_scores_threshold, 1, 'last');
     end
-end
-
-% After the first pass is completed, we make sure that all the dipoles over
-% the threshold were selected.
-% The 'free' dipoles are merged to the lowest nearest cluster.
-free_nodes = indices(selected_source(indices(1:nSource))==0);
-free_nodes = free_nodes(:);
-nStall     = 0;    % consecutive free nodes that could not be attached
-
-% Stop when a full pass over the queue attaches nothing: the remaining
-% nodes have no labelled neighbor and never will (isolated vertices, or
-% components that never reached min_vertex). They stay in the null parcel.
-while ~isempty(free_nodes) && nStall < numel(free_nodes)
-    freeNode = free_nodes(1);
-
-    % Labels of the direct neighbors of the free node (excluding null parcel)
-    neighborLabels = selected_source(VertConn(freeNode,:));
-    neighborLabels = neighborLabels(neighborLabels > 0);
-
-    if ~isempty(neighborLabels)
-        % Attach the free node to the lowest-numbered adjacent cluster
-        selected_source(freeNode) = min(neighborLabels);
-        free_nodes(1) = [];
-        nStall = 0;
-    else
-        % Retry later: a neighbor may get labelled in the meantime
-        free_nodes = [free_nodes(2:end); freeNode];
-        nStall = nStall + 1;
+    
+    % nSource is empty if no score is greater than the threshold
+    if isempty(nSources)
+        return;
     end
-end
-
-if nargout > 2
-    cellstruct = cell(1, max(selected_source));
-    for iSource = 1 : max(selected_source)
-        cellstruct(iSource) = {find(selected_source == iSource)'};
+        
+    % First pass; go over each source and try to assign it to a cluster.
+    cluster_no = 1;
+    for iSource  = 1:nSources
+        node = indices(iSource);
+        % Verification that the node is not part of a cluster
+        if selected_source(node) > 0
+            continue
+        end
+    
+        % Get the unassigned vertices
+        available = find(selected_source == 0);
+        seed      = find(available == node);
+    
+        % Build the graph from the remaining vertices
+        G = graph(VertConn(available, available));
+    
+        % Find the component containing the selected node
+        idx = available(nearest(G, seed, OPTIONS.clustering.neighborhood_order));
+        idx = [node; idx];
+    
+        % Saving the cluster if its big enough (by default: 3 dipoles)
+        if numel(idx) >= OPTIONS.clustering.min_vertex
+            selected_source(idx) = cluster_no;
+            cluster_no = cluster_no + 1;
+        end
     end
-end
-
+    
+    % After the first pass is completed, we make sure that all the dipoles over
+    % the threshold were selected.
+    % The 'free' dipoles are merged to the lowest nearest cluster.
+    free_nodes = indices(selected_source(indices(1:nSources))==0);
+    free_nodes = free_nodes(:);
+    
+    while ~isempty(free_nodes)
+        freeNode = free_nodes(1);
+    
+        % Labels of the direct neighbors of the free node (excluding null parcel)
+        neighborLabels = selected_source(VertConn(freeNode,:));
+        neighborLabels = neighborLabels(neighborLabels > 0);
+    
+        if ~isempty(neighborLabels)
+            % Attach the free node to the lowest-numbered adjacent cluster
+            selected_source(freeNode) = min(neighborLabels);
+            free_nodes  = free_nodes(2:end);
+        else
+            % Retry later: a neighbor may get labelled in the meantime
+            free_nodes  = [free_nodes(2:end); freeNode];
+        end
+    end
+    
+    if nargout > 2
+        cellstruct = cell(1, max(selected_source));
+        for iCluster = 1 : max(selected_source)
+            cellstruct(iCluster) = {find(selected_source == iCluster)'};
+        end
+    end
 end
