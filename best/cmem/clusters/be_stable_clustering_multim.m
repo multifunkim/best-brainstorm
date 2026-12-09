@@ -130,10 +130,8 @@ end
 
 % Classification matrix:
 % Contains labels ranging from 0 to number of parcels (1 column / time sample) for each sources.
-
 nb_time = size(SCR,2);
 [OPTIONS, CLS,~] = be_create_clusters(VertConn, mean(SCR,2), OPTIONS );
 CLS = repmat(CLS,1, nb_time);
-
 
 end
